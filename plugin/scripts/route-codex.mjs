@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 // PreToolUse hook：Claude 绕过 Pigeon 直接调 Codex 时拦下来，让它改用 pigeon.mjs。
+// 包装层会关 stdin、计时、限并发、按设置决定临时任务、记任务记录，还会把进度报给 Pigeon 应用；直接跑就都没有了。
+// 只拦"派活"和"送信"：Bash 里的 codex exec / codex e / codex queue，以及 Codex 的 MCP 派活工具。
+// codex --version、codex login 之类照常放行；命令本身就是走 pigeon.mjs 的也放行。
+// 设置里关掉"统一走包装层"（codex.routeAll = false）就不拦。
 // 先用原来的整串匹配；只有整行是下面几种简单写法时才放行误伤。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 let p = {};
 try { p = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { process.exit(0); }
 
+// 跨电脑发送前的确认框只能由人来点。命令里给这个变量赋值、想换掉确认程序的，一律拦下（不受下面“统一走包装层”开关影响）。
+// 只认赋值（后面跟 =），单纯提到这个名字（比如 grep）不拦。
 if ((p.tool_name || '') === 'Bash' && /PIGEON_CONFIRM_BIN=/.test(String(p.tool_input?.command || ''))) {
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny',
@@ -82,9 +88,11 @@ function narrowAllow(text) {
 
 let hit = '';
 if (name === 'Bash' && !viaPigeon) {
+  // 命令里出现独立的 codex 再跟 exec/e（派活）或 queue（送信）
   hit = oldHit(cmd);
   if (hit && narrowAllow(cmd)) hit = '';
 } else if (/^mcp__codex/i.test(name)) {
+  // 只拦开新任务的工具；继续已有对话（codex-reply）放行
   if (!/reply/i.test(name)) hit = 'exec';
 }
 if (!hit) process.exit(0);
