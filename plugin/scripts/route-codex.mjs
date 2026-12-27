@@ -48,19 +48,24 @@ const wordsOf = text => {
   return out;
 };
 const commentAt = text => {
-  let q = '';
+  let q = '', found = -1;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (q) { if (c === q) q = ''; continue; }
     if (c === "'" || c === '"') { q = c; continue; }
-    if (c === '#') return i;
+    if (c !== '#') continue;
+    // 词中间的 # 是普通字符；只有空格或 Tab 后面的 # 才是注释
+    if (i > 0 && (text[i - 1] === ' ' || text[i - 1] === '\t')) {
+      if (found < 0) found = i;
+    } else return -2;
   }
-  return -1;
+  return found;
 };
 
 function narrowAllow(text) {
   if (!text || FORBIDDEN.test(text)) return false;
   const hash = commentAt(text);
+  if (hash === -2) return false;
   if (hash >= 0) {
     const before = text.slice(0, hash).trim();
     return !!before && !oldHit(before);

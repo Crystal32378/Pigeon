@@ -104,6 +104,8 @@ test('route-codex：旧规则命中且不是上述窄例外时一律拦下', () 
     'exec -la echo codex exec hi',
     'GIT_EDITOR=" codex exec hi" git commit -m x -e',
     'echo codex exec hi | ./cat',
+    'A=# codex exec hi',
+    'env A=b#c codex exec hi',
   ]) assert.equal(route(cmd).permissionDecision, 'deny', cmd);
 });
 
