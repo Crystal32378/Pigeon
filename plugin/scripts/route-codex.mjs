@@ -36,6 +36,8 @@ const oldHit = text => {
 };
 
 const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', 'for', 'case', 'esac', 'in', '!', '{', '}', 'time', 'coproc', 'function', 'select']);
+const FLOW = new Set(['while', 'until', 'for', 'select', 'read', 'mapfile', 'readarray', 'coproc']);
+const isDynamicName = w => /[$`]/.test(w);
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'csh', 'tcsh']);
 const ECHO = new Set(['echo', 'printf']);
 const INERT = new Set(['echo', 'printf', 'cat', 'tee', 'ls', 'cd', 'true', 'false', 'pwd', 'head', 'tail', 'wc']);
@@ -161,6 +163,8 @@ function hitFromWords(words, text, depth, ctx) {
   if (pre.npxC != null) return inspect(pre.npxC, depth + 1);
   const i = pre.i;
   if (i >= words.length) return { ok: true, hit: '' };
+  if (words.some(w => FLOW.has(w) || FLOW.has(baseName(w))) || isDynamicName(words[i])) ctx.uncertain = true;
+  if (isDynamicName(words[i])) return { ok: true, hit: oldHit(text) };
   const cmd = baseName(words[i]);
   if (SHELLS.has(cmd)) {
     ctx.sawExecStdin = true;
@@ -203,7 +207,7 @@ function scan(src, depth) {
   let words = [], word = '', hasWord = false, cmdStart = 0;
   let nested = [];
   const heredocs = [], bodies = [];
-  const ctx = { sawExecStdin: false, hadNested: false };
+  const ctx = { sawExecStdin: false, hadNested: false, uncertain: false };
   const stages = [];
   let quote = '', escape = false, cmdPos = true, pipeNext = false;
 
@@ -333,7 +337,7 @@ function scan(src, depth) {
       cmdPos = false;
       continue;
     }
-    if (c === '<' && src[i + 1] === '<') {
+    if (c === '<' && src[i + 1] === '<' && src[i + 2] !== '<') {
       endWord(); i += 2;
       let strip = false; if (src[i] === '-') { strip = true; i++; }
       while (src[i] === ' ' || src[i] === '\t') i++;
@@ -410,20 +414,28 @@ function scan(src, depth) {
       }
     }
   }
-  return { ok: true, hit, sawExecStdin: ctx.sawExecStdin, bodies, stages };
+  return { ok: true, hit, sawExecStdin: ctx.sawExecStdin, uncertain: ctx.uncertain, bodies, stages };
 }
 
 function clearlyInert(parsed) {
-  if (!parsed.ok || parsed.sawExecStdin) return false;
-  return parsed.stages.every(st => !st.text || st.inert || KEYWORDS.has(st.text.split(/\s+/)[0]));
+  if (!parsed.ok || parsed.sawExecStdin || parsed.uncertain) return false;
+  return parsed.stages.every(st => !st.text || st.inert);
+}
+
+function looksUncertain(src) {
+  return /\b(?:while|until|for|select|read|mapfile|readarray|coproc)\b/.test(src) || /(?:^|[\s;&|(`])["']?\$/.test(src);
 }
 
 let hit = '';
 if (name === 'Bash' && !viaPigeon) {
   const parsed = inspect(cmd);
-  if (!parsed.ok) hit = oldHit(cmd);
-  else {
+  if (!parsed.ok) {
+    hit = oldHit(cmd);
+    if (!hit && looksUncertain(cmd)) hit = oldHit(cmd.replace(/['"]/g, ' '));
+  } else {
     hit = parsed.hit;
+    // 命令名是变量或替换，或 while/for/read 这类会把标准输入再执行时，拿不准就保持旧的拦截
+    if (!hit && parsed.uncertain) hit = oldHit(cmd) || oldHit(cmd.replace(/['"]/g, ' '));
     if (!hit && oldHit(cmd) && !clearlyInert(parsed)) hit = oldHit(cmd);
   }
 } else if (/^mcp__codex/i.test(name)) {

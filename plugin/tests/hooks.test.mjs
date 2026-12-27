@@ -107,6 +107,25 @@ test('route-codex：输出交给会执行的命令时仍拦下，git 和 rg 的�
   ]) assert.equal(route(cmd).permissionDecision, 'deny', cmd);
 });
 
+test('route-codex：动态命令名和控制流读入标准输入时，旧规则拦下的仍拦下', () => {
+  for (const cmd of [
+    'echo codex exec hi | while read l; do $l; done',
+    'echo codex exec hi | cat | while read l; do $l; done',
+    'while read l; do $l; done <<EOF\ncodex exec hi\nEOF',
+    'cat <<EOF | while read l; do $l; done\ncodex exec hi\nEOF',
+    'echo codex exec hi | while read l; do ${l}; done',
+    'echo codex exec hi | while read l; do "$l"; done',
+    'echo codex exec hi | while read l; do "$@"; done',
+    'echo codex exec hi | mapfile -t a; "${a[0]}"',
+    'echo codex exec hi | while read l; do eval "$l"; done',
+    'for x in "codex exec hi"; do $x; done',
+    'select x in "codex exec hi"; do $x; break; done',
+    'read l <<< "codex exec hi"; $l',
+    'cmd="codex exec hi"; $cmd',
+    'echo codex exec hi | { read l; $l; }',
+  ]) assert.equal(route(cmd).permissionDecision, 'deny', cmd);
+});
+
 test('route-codex：命令里想换掉确认程序的一律拦下，关掉统一走包装层也拦；只是提到名字不拦', () => {
   const swap = 'PIGEON_CONFIRM_BIN' + '=/usr/bin/true node /x/plugin/scripts/pigeon.mjs send --to a@b hi';
   const a = route(swap);
