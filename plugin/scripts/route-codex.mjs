@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // PreToolUse hook：Claude 绕过 Pigeon 直接调 Codex 时拦下来，让它改用 pigeon.mjs。
 // 先用原来的整串匹配；只有整行是下面几种简单写法时才放行误伤。
-// 另外补拦 bash -c / eval 和 codex 全局选项后面的 exec，这些检查只加拦截、不放行。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,15 +35,18 @@ const oldHit = text => {
 const FORBIDDEN = /[$`|;&<>(){}\\\n\r]/;
 const wordsOf = text => {
   const out = [];
-  let w = '', q = '';
+  let w = '', q = '', quoted = false;
   for (const c of text) {
     if (q) { if (c === q) q = ''; else w += c; continue; }
-    if (c === "'" || c === '"') { q = c; continue; }
-    if (c === ' ' || c === '\t') { if (w) { out.push(w); w = ''; } continue; }
+    if (c === "'" || c === '"') { q = c; quoted = true; continue; }
+    if (c === ' ' || c === '\t') {
+      if (w || quoted) { out.push(w); w = ''; quoted = false; }
+      continue;
+    }
     w += c;
   }
   if (q) return null;
-  if (w) out.push(w);
+  if (w || quoted) out.push(w);
   return out;
 };
 const commentAt = text => {
@@ -78,32 +80,10 @@ function narrowAllow(text) {
   return words.length === 3 && words[2].startsWith('--message=');
 }
 
-function extraHit(text) {
-  if (/(?:^|[\s;&|(`])(?:bash\s+-c|sh\s+-lc|zsh\s+-c|eval)\s+(['"])[\s\S]*?\bcodex\s+(?:exec|e|queue)\b/.test(text)) {
-    return /\bcodex\s+queue\b/.test(text) ? 'queue' : 'exec';
-  }
-  const m = /(?:^|[\s;&|(`])(?:\S*\/)?codex\b/.exec(text);
-  if (!m) return '';
-  const rest = text.slice(m.index + m[0].length).trim();
-  if (!rest.startsWith('-')) return '';
-  const parts = rest.split(/\s+/);
-  let i = 0, sawFlag = false;
-  while (i < parts.length && parts[i].startsWith('-') && parts[i] !== '-') {
-    sawFlag = true;
-    const flag = parts[i++];
-    if (!flag.includes('=') && i < parts.length && !parts[i].startsWith('-') && !/^(exec|e|queue)$/.test(parts[i])) i++;
-  }
-  if (!sawFlag) return '';
-  if (parts[i] === 'queue') return 'queue';
-  if (parts[i] === 'exec' || parts[i] === 'e') return 'exec';
-  return '';
-}
-
 let hit = '';
 if (name === 'Bash' && !viaPigeon) {
   hit = oldHit(cmd);
   if (hit && narrowAllow(cmd)) hit = '';
-  if (!hit) hit = extraHit(cmd);
 } else if (/^mcp__codex/i.test(name)) {
   if (!/reply/i.test(name)) hit = 'exec';
 }

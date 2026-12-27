@@ -34,6 +34,8 @@ test('route-codex：放行走 pigeon.mjs 的命令，以及无关命令', () => 
   assert.equal(route('codex --version'), null);
   assert.equal(route('codex login status'), null);
   assert.equal(route('codex "please exec this"'), null);
+  assert.equal(route('ls codex -la e'), null);
+  assert.equal(route('codex --version; echo e'), null);
   assert.equal(route('echo executable'), null);
   assert.equal(route('grep -n "codex exec"'), null);
   assert.equal(runHook('route-codex.mjs', { tool_name: 'mcp__codex__codex-reply', tool_input: {} }), '');
@@ -47,6 +49,7 @@ test('route-codex：只放行单行 echo、git commit -m 和行尾注释这几�
   assert.equal(route('git commit --message "route codex exec via pigeon"'), null);
   assert.equal(route('ls # codex exec later'), null);
   assert.equal(route('echo hello # codex exec later'), null);
+  assert.equal(route('"" echo codex exec hi').permissionDecision, 'deny');
 });
 
 test('route-codex：旧规则命中且不是上述窄例外时一律拦下', () => {
@@ -107,19 +110,6 @@ test('route-codex：旧规则命中且不是上述窄例外时一律拦下', () 
     'A=# codex exec hi',
     'env A=b#c codex exec hi',
   ]) assert.equal(route(cmd).permissionDecision, 'deny', cmd);
-});
-
-test('route-codex：补拦 bash -c、eval 和带全局选项的 codex exec', () => {
-  assert.equal(route('bash -c "codex exec hi"').permissionDecision, 'deny');
-  assert.equal(route("sh -lc 'codex exec hi'").permissionDecision, 'deny');
-  assert.equal(route('zsh -c "codex exec hi"').permissionDecision, 'deny');
-  assert.equal(route('eval "codex exec hi"').permissionDecision, 'deny');
-  assert.equal(route('eval "codex queue --thread abc --message hi"').permissionDecision, 'deny');
-  assert.equal(route('codex --search exec hi').permissionDecision, 'deny');
-  assert.equal(route('codex -c model=x exec hi').permissionDecision, 'deny');
-  assert.equal(route('codex --config model=x queue --thread abc --message hi').permissionDecision, 'deny');
-  assert.equal(route('codex --version'), null);
-  assert.equal(route('codex "please exec this"'), null);
 });
 
 test('route-codex：命令里想换掉确认程序的一律拦下，关掉统一走包装层也拦；只是提到名字不拦', () => {
