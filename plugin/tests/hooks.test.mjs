@@ -84,6 +84,29 @@ test('route-codex：拆不开的命令退回原来的整串匹配，不悄悄放
   assert.equal(route('echo hi; codex exec later "x').permissionDecision, 'deny');
 });
 
+test('route-codex：输出交给会执行的命令时仍拦下，git 和 rg 的可执行用法也拦', () => {
+  for (const cmd of [
+    'echo codex exec hi | sh',
+    'echo codex exec hi | bash',
+    'printf " codex exec hi" | sh',
+    'echo codex exec hi | cat | bash',
+    'echo codex exec hi | sudo bash',
+    'echo codex exec hi |& bash',
+    'echo codex exec hi | xargs -I{} sh -c {}',
+    'echo codex exec hi > >(sh)',
+    'tee >(bash) <<EOF\ncodex exec hi\nEOF',
+    'cat <<EOF > >(bash)\ncodex exec hi\nEOF',
+    'cat <<EOF | xargs sh -c\ncodex exec hi\nEOF',
+    'cat <<EOF | python3\ncodex exec hi\nEOF',
+    'git bisect run codex exec hi',
+    'git submodule foreach codex exec hi',
+    'git rebase -x " codex exec hi" HEAD~1',
+    'git -c alias.x="! codex exec hi" x',
+    'git -c core.pager=" codex exec hi" log',
+    'rg --pre codex exec foo',
+  ]) assert.equal(route(cmd).permissionDecision, 'deny', cmd);
+});
+
 test('route-codex：命令里想换掉确认程序的一律拦下，关掉统一走包装层也拦；只是提到名字不拦', () => {
   const swap = 'PIGEON_CONFIRM_BIN' + '=/usr/bin/true node /x/plugin/scripts/pigeon.mjs send --to a@b hi';
   const a = route(swap);
